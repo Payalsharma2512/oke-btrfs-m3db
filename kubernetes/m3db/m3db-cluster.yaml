@@ -1,0 +1,74 @@
+apiVersion: operator.m3db.io/v1alpha1
+kind: M3DBCluster
+metadata:
+  name: simple-cluster-btrfs
+  namespace: m3db-btrfs
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+spec:
+  image: quay.io/m3db/m3dbnode:latest
+  replicationFactor: 3
+  numberOfShards: 64
+  etcdEndpoints:
+    - http://etcd-0.etcd:2379
+    - http://etcd-1.etcd:2379
+    - http://etcd-2.etcd:2379
+  isolationGroups:
+    - name: group1
+      numInstances: 1
+      usePodAntiAffinity: true
+      podAffinityToplogyKey: kubernetes.io/hostname
+    - name: group2
+      numInstances: 1
+      usePodAntiAffinity: true
+      podAffinityToplogyKey: kubernetes.io/hostname
+    - name: group3
+      numInstances: 1
+      usePodAntiAffinity: true
+      podAffinityToplogyKey: kubernetes.io/hostname
+  podIdentityConfig:
+    sources: []
+  namespaces:
+    - name: metrics-10s:2d
+      preset: 10s:2d
+    - name: metrics-unaggregated
+      options:
+        aggregationOptions:
+          aggregations:
+            - aggregated: false
+        bootstrapEnabled: true
+        cleanupEnabled: true
+        flushEnabled: true
+        indexOptions:
+          enabled: true
+          blockSize: 2h
+        repairEnabled: false
+        retentionOptions:
+          blockDataExpiry: true
+          blockDataExpiryAfterNotAccessPeriod: 5m
+          blockSize: 2h
+          bufferFuture: 10m
+          bufferPast: 10m
+          retentionPeriod: 48h
+        snapshotEnabled: true
+        writesToCommitLog: true
+  containerResources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  dataDirVolumeClaimTemplate:
+    metadata:
+      name: m3db-data
+    spec:
+      storageClassName: m3db-btrfs-local
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 100Gi
+        limits:
+          storage: 100Gi
+

@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: m3db-writer-job
+  namespace: m3db-btrfs
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+    app: m3db-writer
+spec:
+  completions: 12
+  parallelism: 12
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: m3db-writer
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: writer
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: M3DBNODE_URL
+              value: "http://m3dbnode-simple-cluster-btrfs.m3db-btrfs.svc.cluster.local:9003"
+            - name: POINTS_PER_WRITER
+              value: "100"
+            - name: SLEEP_MS
+              value: "0"
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              echo "direct M3DB load target=${M3DBNODE_URL} points=${POINTS_PER_WRITER} pod=${POD_NAME}"
+              i=0
+              ok=0
+              while [ "$i" -lt "$POINTS_PER_WRITER" ]; do
+                ts="$(date +%s)"
+                payload="{\"namespace\":\"metrics-10s:2d\",\"id\":\"metrics_poc_direct_${POD_NAME}_${i}\",\"tags\":[{\"name\":\"__name__\",\"value\":\"metrics_poc_direct_load\"},{\"name\":\"source\",\"value\":\"m3db_btrfs_oke_poc\"},{\"name\":\"writer\",\"value\":\"${POD_NAME}\"},{\"name\":\"series\",\"value\":\"series_${i}\"}],\"datapoint\":{\"timestamp\":${ts},\"value\":${i}}}"
+                wget -q -T 10 -O /tmp/write.out \
+                  --header="Content-Type: application/json" \
+                  --post-data="${payload}" \
+                  "${M3DBNODE_URL}/writetagged"
+                ok="$((ok + 1))"
+                if [ "$SLEEP_MS" != "0" ]; then
+                  sleep "0.${SLEEP_MS}"
+                fi
+                i="$((i + 1))"
+              done
+              echo "completed writes=${ok} pod=${POD_NAME}"
+

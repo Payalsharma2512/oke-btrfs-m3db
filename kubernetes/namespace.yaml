@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: m3db-btrfs
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: m3db-btrfs
+  namespace: m3db-btrfs
+

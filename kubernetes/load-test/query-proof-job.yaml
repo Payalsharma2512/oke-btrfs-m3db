@@ -1,0 +1,58 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: m3db-query-proof
+  namespace: m3db-btrfs
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: proof
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              coordinator="http://m3coordinator-simple-cluster-btrfs.m3db-btrfs.svc.cluster.local:7201"
+              metric="metrics_poc_query_visible"
+              proof_id="proof_$(date +%s)"
+              ts="$(date +%s)"
+              value="123.45"
+              payload="{\"tags\":{\"__name__\":\"${metric}\",\"proof_id\":\"${proof_id}\",\"source\":\"m3db_btrfs_oke_poc\"},\"timestamp\":\"${ts}\",\"value\":${value}}"
+
+              echo "writing proof metric=${metric} proof_id=${proof_id}"
+              wget -q -T 15 -O /tmp/write.out \
+                --header="Content-Type: application/json" \
+                --post-data="${payload}" \
+                "${coordinator}/api/v1/json/write"
+              cat /tmp/write.out
+              echo
+
+              sleep 25
+              end="$(date +%s)"
+              start="$((end - 180))"
+              query="${metric}%7Bproof_id%3D%22${proof_id}%22%7D"
+
+              echo "querying metric=${metric} proof_id=${proof_id}"
+              wget -q -T 20 -O /tmp/query.out \
+                "${coordinator}/api/v1/query_range?query=${query}&start=${start}&end=${end}&step=10s"
+              cat /tmp/query.out
+              echo
+
+              if grep -q "\"result\":\[\]" /tmp/query.out; then
+                echo "ERROR: query returned an empty result set"
+                exit 1
+              fi
+              grep -q "${proof_id}" /tmp/query.out || {
+                echo "ERROR: query response did not include proof_id=${proof_id}"
+                exit 1
+              }
+              echo "PASS: query returned the written metric"
+

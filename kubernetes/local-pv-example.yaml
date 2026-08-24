@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: m3db-btrfs-simple-cluster-rep0
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+    m3db-replica: rep0
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: m3db-btrfs-local
+  claimRef:
+    namespace: m3db-btrfs
+    name: m3db-data-simple-cluster-btrfs-rep0-0
+  local:
+    path: /mnt/m3db-btrfs/rep0/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - "<rep0_node_name>"
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: m3db-btrfs-simple-cluster-rep1
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+    m3db-replica: rep1
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: m3db-btrfs-local
+  claimRef:
+    namespace: m3db-btrfs
+    name: m3db-data-simple-cluster-btrfs-rep1-0
+  local:
+    path: /mnt/m3db-btrfs/rep1/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - "<rep1_node_name>"
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: m3db-btrfs-simple-cluster-rep2
+  labels:
+    app.kubernetes.io/name: m3db-btrfs-oke-poc
+    m3db-replica: rep2
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: m3db-btrfs-local
+  claimRef:
+    namespace: m3db-btrfs
+    name: m3db-data-simple-cluster-btrfs-rep2-0
+  local:
+    path: /mnt/m3db-btrfs/rep2/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - "<rep2_node_name>"
+
