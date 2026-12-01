@@ -2,15 +2,36 @@
 
 This repository is a reusable POC package for running M3DB on Oracle Kubernetes Engine with Kubernetes local PersistentVolumes backed by Btrfs-formatted OCI Block Volumes.
 
-The validated flow is intentionally simple:
+## Architecture
 
-```text
-OCI CLI wrapper creates Block Volume and OKE worker node pool
-  -> wrapper attaches the volume to the worker
-  -> OKE cloud-init runs the normal OKE bootstrap
-  -> systemd prepares the attached volume as Btrfs
-  -> Kubernetes Local PV exposes the Btrfs data directory
-  -> M3DB PVC binds to the Local PV
+Each M3DB replica runs on a dedicated OKE worker. Its persistent volume claim (PVC) binds to a local persistent volume (PV) pinned to that worker. Btrfs stores the replica's data on the attached OCI Block Volume.
+
+```mermaid
+flowchart TB
+    test["Write and query test"] --> coord["M3Coordinator"]
+    coord --> r0["Worker 0: M3DB rep0"]
+    coord --> r1["Worker 1: M3DB rep1"]
+    coord --> r2["Worker 2: M3DB rep2"]
+    r0 --> p0["PVC / local PV 0"]
+    r1 --> p1["PVC / local PV 1"]
+    r2 --> p2["PVC / local PV 2"]
+    p0 --> v0[("OCI Block Volume 0 · Btrfs")]
+    p1 --> v1[("OCI Block Volume 1 · Btrfs")]
+    p2 --> v2[("OCI Block Volume 2 · Btrfs")]
+```
+
+### From an attached disk to a bound claim
+
+```mermaid
+flowchart TD
+    provision["Create one worker and one OCI Block Volume per replica"]
+    provision --> attach["Attach the volume to its worker"]
+    provision --> bootstrap["Cloud-init bootstraps the OKE worker"]
+    attach --> mount["Worker service prepares and mounts the Btrfs volume"]
+    bootstrap --> mount
+    mount --> check["Verify the replica data directory is on Btrfs"]
+    check --> render["Render the local PV using the worker hostname label"]
+    render --> bind["Apply storage and M3DB manifests; bind the replica PVC"]
 ```
 
 The worker does not assume a Linux device name such as `/dev/sdb`. It discovers the attached data disk, protects the root disk, preserves existing Btrfs filesystems, and fails safely on any other filesystem signature.
@@ -82,6 +103,19 @@ Continue once all three volume attachments succeed. If a run stops, inspect the 
 ```
 
 The check finds one Ready worker per replica label and mounts its expected data directory read-only in a temporary pod. Kubernetes waits for the directory to exist. The probe checks the filesystem type before the script renders PV affinity using each worker's hostname label. A successful deployment finishes with three Ready dbnodes, bound storage claims, and a successful write and query through M3Coordinator.
+
+### Live test result
+
+On December 1, 2026, the deployment passed on a fresh OKE v1.36.4 cluster in Ashburn.
+
+| Step | Observed result |
+| --- | --- |
+| Cluster access and operator installation | The API returned `ok`, and M3DB operator v0.14.0 was running. |
+| Worker provisioning | Three workers each received a dedicated OCI Block Volume. |
+| Btrfs and PV checks | All three data directories passed the Btrfs probe. All three 100 GiB claims bound to their corresponding local PVs. |
+| M3DB write and query | All three replicas became Ready. M3Coordinator returned the written value `123.45` for the test metric. |
+
+The run covered initial deployment and read-back. Load stages, worker replacement, and the repository cleanup script were outside its scope. OCI separately confirmed deletion of the temporary test infrastructure.
 
 ### Deploy with Codex
 
