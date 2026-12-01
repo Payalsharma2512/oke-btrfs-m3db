@@ -6,31 +6,20 @@ Time-series ingestion repeatedly writes timestamped measurements. Btrfs gives th
 
 [Quick start](#quick-start) · [Deployment guide](docs/deployment.md) · [Recorded results](evidence/README.md) · [Recovery](docs/recovery.md)
 
+## Oracle technical articles
+
+- [Part 1 · Building Btrfs-backed storage on OKE](https://blogs.oracle.com/cloud-infrastructure/btrfs-storage-on-oke-manual-automation)
+- [Part 2 · Deploying replicated M3DB with Grafana observability](https://blogs.oracle.com/cloud-infrastructure/deploying-replicated-m3db-on-oke-grafana)
+
 ## Architecture
 
 ![Three M3DB dbnode pods, each using Btrfs on its own worker and OCI Block Volume](docs/m3db-storage-path.png)
 
 The figure follows the persistent data path for each of the three dbnode pods. The diagram below adds the operator, metadata service and optional telemetry clients.
 
-```mermaid
-flowchart TB
-  subgraph oke["Enhanced OKE cluster · VCN-native pod networking"]
-    pool["Optional Karpenter writer pool"] --> writers["Stateless telemetry writers"]
-    writers -->|write samples| coord["M3Coordinator · port 7201"]
-    grafana["Optional Grafana dashboard"] -->|Prometheus API queries| coord
-    operator["M3DB Operator"] -->|reconciles| db["Three M3DB dbnode pods"]
-    db -->|placement and metadata| etcd["etcd"]
-    coord --> db
-    db --> w0["Worker rep0 · PVC → local PV → Btrfs"]
-    db --> w1["Worker rep1 · PVC → local PV → Btrfs"]
-    db --> w2["Worker rep2 · PVC → local PV → Btrfs"]
-  end
-  w0 --> v0[("OCI Block Volume 0")]
-  w1 --> v1[("OCI Block Volume 1")]
-  w2 --> v2[("OCI Block Volume 2")]
-```
+![M3DB on OKE architecture showing writers and Grafana using M3Coordinator, and three dbnodes with dedicated Btrfs-backed OCI Block Volumes](docs/m3db-oke-architecture.png)
 
-The three worker boxes represent the hosts of the three dbnodes. Each claim names a specific retained PV. Its hostname affinity directs Kubernetes to the worker where the filesystem is mounted. The example uses a single configured availability domain. M3Coordinator exposes the Prometheus-compatible API used by Grafana; the dashboard needs no separate Prometheus server.
+Each dbnode runs on a dedicated worker. The validation covered controlled replacement of one worker; automated failover and availability targets remain untested. Each claim names a specific retained PV. Its hostname affinity directs Kubernetes to the worker where the filesystem is mounted. The example uses a single configured availability domain. M3Coordinator exposes the Prometheus-compatible API used by Grafana; the dashboard needs no separate Prometheus server.
 
 <details>
 <summary>See how one OCI volume becomes an M3DB data directory</summary>
@@ -102,8 +91,3 @@ Stop any continuous writer stage and Grafana first. Preview core cleanup with `b
 | `kubernetes/` | Storage, M3DB, finite test Jobs, Karpenter writer pool and Grafana |
 | `docs/`, `evidence/` | Operator guides, blog architecture figure and historical records |
 | `.github/workflows/` | Offline manifest and shell checks plus Terraform provider validation |
-
-## Oracle technical articles
-
-- [Part 1 · Building Btrfs-backed storage on OKE](https://blogs.oracle.com/cloud-infrastructure/btrfs-storage-on-oke-manual-automation)
-- [Part 2 · Deploying replicated M3DB with Grafana observability](https://blogs.oracle.com/cloud-infrastructure/deploying-replicated-m3db-on-oke-grafana)
