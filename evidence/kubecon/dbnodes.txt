@@ -1,0 +1,3 @@
+simple-cluster-btrfs-rep0-0 1/1 Running 0
+simple-cluster-btrfs-rep1-0 1/1 Running 0
+simple-cluster-btrfs-rep2-0 1/1 Running 0

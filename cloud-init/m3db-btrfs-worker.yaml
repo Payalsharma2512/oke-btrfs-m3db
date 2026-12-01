@@ -178,7 +178,9 @@ inspect_and_prepare() {
   wipefs -n "${device}" || true
 
   is_root_disk "${device}" && fail "selected device is the root disk"
-  fs="$(lsblk -dn -o FSTYPE "${device}" | tr -d '[:space:]' || true)"
+  [ "$(lsblk -dn -o TYPE "${device}")" = disk ] || fail "expected a whole disk"
+  [ "$(lsblk -nr -o NAME "${device}" | wc -l)" -eq 1 ] || fail "disk has partitions or dependent devices"
+  fs="$(lsblk -dn -o FSTYPE "${device}" | tr -d '[:space:]')"
   sig="$(wipefs -n "${device}" | tail -n +2 | wc -l)"
   mounted_at="$(findmnt -n -S "${device}" -o TARGET 2>/dev/null || true)"
 
@@ -205,6 +207,7 @@ inspect_and_prepare() {
     mount "${MOUNT_PATH}"
   fi
 
+  [ "$(findmnt -n -M "${MOUNT_PATH}" -o UUID)" = "${uuid}" ] || fail "mounted filesystem UUID differs from the selected device"
   mkdir -p "${MOUNT_PATH}/data"
   chown "${DATA_DIR_OWNER}:${DATA_DIR_GROUP}" "${MOUNT_PATH}/data"
   chmod "${DATA_DIR_MODE}" "${MOUNT_PATH}/data"

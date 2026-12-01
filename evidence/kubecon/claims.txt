@@ -1,0 +1,4 @@
+NAME                                    STATUS   VOLUME                           CAPACITY   ACCESS MODES   STORAGECLASS       VOLUMEATTRIBUTESCLASS   AGE    VOLUMEMODE
+m3db-data-simple-cluster-btrfs-rep0-0   Bound    m3db-btrfs-simple-cluster-rep0   100Gi      RWO            m3db-btrfs-local   <unset>                 160m   Filesystem
+m3db-data-simple-cluster-btrfs-rep1-0   Bound    m3db-btrfs-simple-cluster-rep1   100Gi      RWO            m3db-btrfs-local   <unset>                 160m   Filesystem
+m3db-data-simple-cluster-btrfs-rep2-0   Bound    m3db-btrfs-simple-cluster-rep2   100Gi      RWO            m3db-btrfs-local   <unset>                 160m   Filesystem

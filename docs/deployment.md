@@ -1,5 +1,7 @@
 # Deploy M3DB with Btrfs on OKE
 
+For a new cluster, begin with the [networking and OKE foundation](../terraform/README.md). After verifying the operator and target context, run `bash scripts/deploy-core.sh` for a fresh installation, or follow the individual steps below. The operator reconciles the M3DB custom resource and exposes the coordinator service. Check its endpoints before adding writers.
+
 ## Prepare the environment
 
 Use Bash on Linux with Git, Python 3, the authenticated OCI CLI, and kubectl. Use an existing VCN-native OKE cluster and install the M3DB operator in the prerequisite step below if needed. The operator must watch the `m3db-btrfs` namespace. The deploying principal needs the [OCI permissions](../iam/README.md) and Kubernetes permissions to create the example resources, including temporary pods with read-only hostPath mounts. Allow pod traffic to the dbnode and coordinator services. The example provisions three workers and three 100 GiB volumes.
@@ -48,27 +50,16 @@ Continue once all three volume attachments succeed. If a run stops, inspect the 
 ## Check storage and deploy M3DB
 
 ```bash
-(
-  set -e
-  kubectl apply -f kubernetes/namespace.yaml
-  ./scripts/check-workers-and-render.sh
-  kubectl apply -f kubernetes/storageclass.yaml
-  kubectl apply -f .work/local-pvs.rendered.yaml
-  kubectl apply -f kubernetes/m3db/etcd.yaml
-  kubectl -n m3db-btrfs rollout status statefulset/etcd --timeout=10m
-  kubectl apply -f kubernetes/m3db/m3db-cluster.yaml
-  ./scripts/validate-m3db.sh
-  ./scripts/validate-storage.sh
-)
+bash scripts/deploy-workload.sh
 ```
 
 The check finds one Ready worker per replica label and mounts its expected data directory read-only in a temporary pod. Kubernetes waits for the directory to exist. The probe checks the filesystem type before the script renders PV affinity using each worker's hostname label. A successful deployment finishes with three Ready dbnodes, bound storage claims, and a successful write and query through M3Coordinator.
 
 ## Deploy with Codex
 
-Open the clone in Codex after filling in the config. Use this prompt:
+After preparing the environment, open the clone in Codex and ask it to run the deployment.
 
-> Follow docs/deployment.md using my .work/config.env. Verify the target cluster and prerequisites, provision the three workers, check each Btrfs directory, deploy M3DB, and report the PVC bindings and write/query result. Stop on a failed check. Run load tests or cleanup only if I request them.
+> Deploy the Btrfs example using docs/deployment.md and my .work/config.env. Confirm that the active Kubernetes context targets the configured OKE cluster. Check the operator prerequisite, provision rep0 through rep2, then run bash scripts/deploy-workload.sh. Report the worker and PV for each bound claim, the dbnode readiness, and the value read back from M3Coordinator. If a step fails, identify the replica and any resources already created before retrying. Leave the deployment running for inspection.
 
 ## Optional load test
 
@@ -79,3 +70,9 @@ Run a single stage first. Additional supported stages use 24, 48, or 72 writers.
 ```
 
 See [validation](validation.md) for worker checks and [cleanup](cleanup.md) for removing the POC.
+
+## Map the blog walkthrough to this clone
+
+The blog's worker wrapper is `scripts/create-btrfs-worker.sh` here. It renders `cloud-init/m3db-btrfs-worker.yaml` locally before sending it to OKE. Use `scripts/check-workers-and-render.sh` for the read-only mount probes and PV hostname rendering. The optional manual inspector is `kubernetes/host-inspector.yaml`. On automated workers, the systemd service owns disk preparation. The numbered manifests from the lab are grouped by component under `kubernetes/`.
+
+Continue with [Karpenter writers and Grafana](writers-and-grafana.md) for the telemetry extension.

@@ -9,7 +9,7 @@ template="${1:-kubernetes/local-pv-example.yaml}"
 output="${2:-.work/local-pvs.rendered.yaml}"
 mkdir -p "$(dirname "$output")"
 
-python3 - "$template" "$output" <<PY
+"${PYTHON3:-python3}" - "$template" "$output" <<PY
 from pathlib import Path
 import os, sys
 text = Path(sys.argv[1]).read_text()

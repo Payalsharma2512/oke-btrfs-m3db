@@ -1,0 +1,8 @@
+{
+    "Stage":  "scale72",
+    "Writers":  72,
+    "ExpectedWriterNodes":  24,
+    "StartTimeUtc":  "2026-08-24T21:56:49Z",
+    "EndTimeUtc":  "2026-08-24T22:23:22Z",
+    "RunDir":  "btrfs\\evidence\\scale72-20260824-155749"
+}

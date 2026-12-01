@@ -1,34 +1,54 @@
-# M3DB on OKE with Btrfs-backed OCI Block Volumes
+# Btrfs-backed storage for M3DB on Oracle Kubernetes Engine
 
-This repository is a reusable POC package for running M3DB on Oracle Kubernetes Engine with Kubernetes local PersistentVolumes backed by Btrfs-formatted OCI Block Volumes.
+A telemetry platform needs to keep ingesting measurements as writers scale out. Its database also needs a predictable home for each replica's data when a worker is replaced. This KubeCon example puts each M3DB dbnode on a dedicated OKE worker with its own OCI Block Volume. Stateless writers can scale separately, and Grafana reads the resulting series through M3Coordinator.
+
+Time-series ingestion repeatedly writes timestamped measurements. Btrfs gives the storage operator control over transparent compression on that write path and a filesystem UUID to verify when a disk moves to another worker. M3DB supplied a realistic validation workload: the test writes a uniquely tagged sample through M3Coordinator, then queries for that same sample and value.
+
+[Quick start](#quick-start) · [Deployment guide](docs/deployment.md) · [Recorded results](evidence/README.md) · [Recovery](docs/recovery.md)
 
 ## Architecture
 
-Each M3DB replica runs on a dedicated OKE worker. Its persistent volume claim (PVC) binds to a local persistent volume (PV) pinned to that worker. Btrfs stores the replica's data on the attached OCI Block Volume.
+![Three M3DB dbnode pods, each using Btrfs on its own worker and OCI Block Volume](docs/m3db-storage-path.png)
+
+The figure follows the persistent data path for each of the three dbnode pods. The diagram below adds the operator, metadata service and optional telemetry clients.
 
 ```mermaid
 flowchart TB
-    test["Write and query test"] --> coord["M3Coordinator"]
-    coord --> r0["Worker 0: M3DB rep0"]
-    coord --> r1["Worker 1: M3DB rep1"]
-    coord --> r2["Worker 2: M3DB rep2"]
-    r0 --> p0["PVC / local PV 0"]
-    r1 --> p1["PVC / local PV 1"]
-    r2 --> p2["PVC / local PV 2"]
-    p0 --> v0[("OCI Block Volume 0 · Btrfs")]
-    p1 --> v1[("OCI Block Volume 1 · Btrfs")]
-    p2 --> v2[("OCI Block Volume 2 · Btrfs")]
+  subgraph oke["Enhanced OKE cluster · VCN-native pod networking"]
+    pool["Optional Karpenter writer pool"] --> writers["Stateless telemetry writers"]
+    writers -->|write samples| coord["M3Coordinator · port 7201"]
+    grafana["Optional Grafana dashboard"] -->|Prometheus API queries| coord
+    operator["M3DB Operator"] -->|reconciles| db["Three M3DB dbnode pods"]
+    db -->|placement and metadata| etcd["etcd"]
+    coord --> db
+    db --> w0["Worker rep0 · PVC → local PV → Btrfs"]
+    db --> w1["Worker rep1 · PVC → local PV → Btrfs"]
+    db --> w2["Worker rep2 · PVC → local PV → Btrfs"]
+  end
+  w0 --> v0[("OCI Block Volume 0")]
+  w1 --> v1[("OCI Block Volume 1")]
+  w2 --> v2[("OCI Block Volume 2")]
 ```
 
-The worker does not assume a Linux device name such as `/dev/sdb`. It discovers the attached data disk, protects the root disk, preserves existing Btrfs filesystems, and fails safely on any other filesystem signature.
+The three worker boxes represent the hosts of the three dbnodes. Each claim names a specific retained PV. Its hostname affinity directs Kubernetes to the worker where the filesystem is mounted. The example uses a single configured availability domain. M3Coordinator exposes the Prometheus-compatible API used by Grafana; the dashboard needs no separate Prometheus server.
 
-This is a POC reference implementation. It does not make production-readiness claims.
+<details>
+<summary>See how one OCI volume becomes an M3DB data directory</summary>
 
-## Deploy and validate
+![Blog figure showing volume attachment, worker disk checks, Btrfs mount and local PV](docs/btrfs-storage-architecture.png)
 
-### 1. Configure access and verify the cluster
+The provisioning wrapper attaches the data volume. Cloud-init preserves OKE bootstrap and installs a systemd service that discovers the disk, checks its signatures, mounts Btrfs with `compress=zstd:3,noatime`, and prepares the data directory. Kubernetes consumes that directory through a local PV. [Storage architecture](docs/architecture.md)
 
-Use Bash on Linux with Git, Python 3, the authenticated OCI CLI, and kubectl. Use an existing VCN-native OKE cluster and install the M3DB operator in the prerequisite step below if needed. The operator must watch the `m3db-btrfs` namespace. The deploying principal needs the [OCI permissions](iam/README.md) and Kubernetes permissions to create the example resources, including temporary pods with read-only hostPath mounts. Allow pod traffic to the dbnode and coordinator services. The example provisions three workers and three 100 GiB volumes.
+</details>
+
+## Quick start
+
+**Prerequisites.** Use Bash on Linux, Git, Python 3, authenticated OCI CLI and kubectl, a compatible Btrfs-capable OKE worker image, an Enhanced VCN-native cluster, and connectivity to the Kubernetes API, OCI services, package and image registries. Reserve quota for three dedicated workers and three 100 GiB data volumes plus boot volumes. Karpenter, its IAM policies and Helm are needed only for the scale demo. [IAM prerequisites](iam/README.md)
+
+1. **Select the cluster.** The tested workflow starts with an existing Enhanced OKE cluster and VCN-native pod networking. If you need a new environment, provision the network and control plane separately before continuing. [Optional foundation](terraform/README.md)
+2. **Configure the clone.** Run the block below. Edit the copied file with your region, compartment, cluster, subnets, availability domain, Kubernetes version, image and a unique pool prefix. Select the target kubeconfig.
+3. **Install or verify the operator.** On a fresh cluster, install the pinned operator using the deployment guide. A compatible operator must watch `m3db-btrfs`. [Operator installation](docs/deployment.md#m3db-operator-prerequisite)
+4. **Deploy on fresh workers.** Run `bash scripts/deploy-core.sh` from the clone. It checks the configured cluster against the Kubernetes server, creates the dedicated workers and attachments, probes each Btrfs path, renders the local PVs, deploys etcd and the M3DB custom resource, and runs storage and query checks. If provisioning stops partway, inspect the existing resources and resume the individual steps in the guide. The wrapper refuses duplicate pool names.
 
 ```bash
 git clone https://github.com/Payalsharma2512/oke-btrfs-m3db.git
@@ -37,170 +57,53 @@ mkdir -p .work
 cp examples/config.example.env .work/config.env
 ```
 
-Open `.work/config.env` in your editor. Replace each angle-bracket value with the target region, compartment and cluster OCIDs, availability domain, worker and pod subnet OCIDs, cluster Kubernetes version, and compatible Btrfs-capable OKE image OCID. Choose an available worker shape and a unique `NODE_POOL_NAME_PREFIX` for this deployment. The wrapper looks up existing volumes by name in the compartment and availability domain. Keep the supplied namespace, storage class, size, and mount base for the included manifests.
+## Deploy with Codex
 
-```bash
-source .work/config.env
-oci ce cluster get --region "$OCI_REGION" --cluster-id "$CLUSTER_ID" --query data.name
-kubectl config current-context
-kubectl --request-timeout=20s get --raw=/readyz
-```
+Open the clone in Codex. Repository instructions route deployment, diagnosis and lifecycle requests to skills under `.agents/skills/`. For a first run, ask:
 
-Confirm that kubectl points to that same OKE cluster and that the API returns `ok` before provisioning. On a workstation that requires an HTTPS proxy, configure kubectl to use the approved proxy for this endpoint. Run the following blocks from the repository root in the same shell.
+> Use $oke-btrfs-deploy to check my configuration for an existing OKE cluster. Show me the target, the workers and volumes you would create, and the validation steps. Wait for my approval before deployment.
 
-### 2. Install the M3DB operator
+For an existing installation, ask `$oke-btrfs-validate` to inspect storage bindings and read the last proof, or `$oke-btrfs-lifecycle` to preview recovery or cleanup. [Repository instructions](AGENTS.md)
 
-On a fresh test cluster with cluster-admin access, install the pinned operator after verifying the Kubernetes context. Skip installation if the cluster already has a compatible operator.
+## Manual and automated preparation
 
-```bash
-kubectl apply --server-side -f https://raw.githubusercontent.com/m3db/m3db-operator/v0.14.0/bundle.yaml
-kubectl wait --for=condition=Established crd/m3dbclusters.operator.m3db.io --timeout=2m
-```
+| Approach | What the operator does | When to use it |
+| --- | --- | --- |
+| Manual | Identify the attached volume and boot disk, inspect partitions, mounts and signatures, prepare a confirmed blank data disk, record its UUID, and verify the Btrfs mount and data-directory ownership. | Learning the storage path on a disposable dedicated worker. |
+| Automated | Supply the target configuration. The CLI wrapper creates or reuses a matching volume, creates the worker pool and attaches the disk. The worker service prepares the filesystem, and a read-only probe checks the path before PV creation. | Repeatable deployments on fresh dedicated workers with one data disk each. |
+| Recovery | Fence the old writer, attach the retained volume, verify the **existing** filesystem UUID and remount it before rebinding the PV. | Controlled replacement of a single failed worker. |
 
-The operator can remain Pending until the first workers register.
+## Run and verify the telemetry demo
 
-### 3. Provision the three workers
+| Step | What to run or inspect | Expected result |
+| --- | --- | --- |
+| Core storage | `bash scripts/validate-storage.sh` and the worker mount checks | Three 100 GiB claims bound to the corresponding local PVs. Each worker mount reports Btrfs. |
+| Database | `bash scripts/validate-m3db.sh` | etcd rolls out, three dbnodes become Ready, and a fresh proof series returns the written value. |
+| Writers | Install Karpenter Provider OCI, apply the configured writer pool and render one stage | The continuous writers target M3Coordinator; three share each anchor's worker. |
+| Dashboard | Apply the Grafana datasource, dashboard and demo writer, then forward the internal service | Grafana displays recent measurements through M3Coordinator on port 7201. |
 
-```bash
-(
-  for replica in rep0 rep1 rep2; do
-    REPLICA="$replica" ./scripts/create-btrfs-worker.sh || exit 1
-  done
-)
-```
+The historical scale run placed **72 writers on 24 Karpenter-managed E6 Flex workers**. The controlled replacement recovered rep2 and read samples written before replacement. A separate December 1 core deployment on OKE v1.36.4 returned **123.45** from the test query. These observations establish storage placement and application behavior. Compression savings, comparative performance and recovery time objectives remain unmeasured. [Writer and Grafana walkthrough](docs/writers-and-grafana.md) · [Validation records](evidence/README.md)
 
-Continue once all three volume attachments succeed. If a run stops, inspect the reported node pool and volume before retrying that replica. The wrapper refuses a duplicate pool name.
+## Recovery, limitations and cleanup
 
-### 4. Check storage, deploy M3DB, and verify a write
+For a single failed worker, record its volume identity and an existing proof series, fence the worker, move its volume, verify the Btrfs UUID and update local PV affinity before restarting the replica. Check both the pre-existing series and a new write. [Controlled recovery procedure](docs/recovery.md)
 
-```bash
-(
-  set -e
-  kubectl apply -f kubernetes/namespace.yaml
-  ./scripts/check-workers-and-render.sh
-  kubectl apply -f kubernetes/storageclass.yaml
-  kubectl apply -f .work/local-pvs.rendered.yaml
-  kubectl apply -f kubernetes/m3db/etcd.yaml
-  kubectl -n m3db-btrfs rollout status statefulset/etcd --timeout=10m
-  kubectl apply -f kubernetes/m3db/m3db-cluster.yaml
-  ./scripts/validate-m3db.sh
-  ./scripts/validate-storage.sh
-)
-```
+The demo uses a mutable M3DB image tag, an older etcd release with ephemeral data, and worker-local PV affinity. Backup/restore, TLS, least-privilege review, upgrades, availability-domain failure and automated replacement require further work. [Troubleshooting and readiness](docs/operations.md)
 
-The check finds one Ready worker per replica label and mounts its expected data directory read-only in a temporary pod. Kubernetes waits for the directory to exist. The probe checks the filesystem type before the script renders PV affinity using each worker's hostname label. A successful deployment finishes with three Ready dbnodes, bound storage claims, and a successful write and query through M3Coordinator.
+Stop any continuous writer stage and Grafana first. Preview core cleanup with `bash scripts/cleanup.sh`. After checking the target, use `APPLY_CLEANUP=true bash scripts/cleanup.sh` for the labeled Kubernetes resources. Review retained data and OCI attachments before retiring volumes, pools or a dedicated foundation stack. [Cleanup guide](docs/cleanup.md)
 
-### Live test result
+## Repository guide
 
-On December 1, 2026, the deployment passed on a fresh OKE v1.36.4 cluster in Ashburn.
-
-| Step | Observed result |
+| Directory | Contents |
 | --- | --- |
-| Cluster access and operator installation | The API returned `ok`, and M3DB operator v0.14.0 was running. |
-| Worker provisioning | Three workers each received a dedicated OCI Block Volume. |
-| Btrfs and PV checks | All three data directories passed the Btrfs probe. All three 100 GiB claims bound to their corresponding local PVs. |
-| M3DB write and query | All three replicas became Ready. M3Coordinator returned the written value `123.45` for the test metric. |
+| `AGENTS.md`, `.agents/skills/` | Guided deployment, verification, recovery and cleanup |
+| `terraform/`, `examples/`, `iam/` | Optional OKE control-plane stack, environment settings and permissions |
+| `cloud-init/`, `scripts/` | Worker bootstrap, provisioning, deployment, validation and cleanup |
+| `kubernetes/` | Storage, M3DB, finite test Jobs, Karpenter writer pool and Grafana |
+| `docs/`, `evidence/` | Operator guides, blog architecture figure and historical records |
+| `.github/workflows/` | Offline manifest and shell checks plus Terraform provider validation |
 
-The run covered initial deployment and read-back. Load stages, worker replacement, and the repository cleanup script were outside its scope. OCI separately confirmed deletion of the temporary test infrastructure.
+## Oracle technical articles
 
-### Deploy with Codex
-
-Open the clone in Codex after filling in the config. Use this prompt:
-
-> Follow docs/deployment.md using my .work/config.env. Verify the target cluster and prerequisites, provision the three workers, check each Btrfs directory, deploy M3DB, and report the PVC bindings and write/query result. Stop on a failed check. Run load tests or cleanup only if I request them.
-
-## Following the blog from a fresh clone
-
-Start at [Prepare the environment](docs/deployment.md#prepare-the-environment). The blog illustrates the original lab layout. Use these equivalents in this repository.
-
-| Blog reference | In this clone |
-| --- | --- |
-| `automation/create-btrfs-worker.sh` | [Worker provisioning script](scripts/create-btrfs-worker.sh) |
-| `automation/cloud-init/btrfs-worker.yaml` | [Worker cloud-init](cloud-init/m3db-btrfs-worker.yaml), rendered and passed to OKE by the wrapper |
-| `new-worker-host-inspector.yaml` | [Manual inspection template](kubernetes/host-inspector.yaml). The automated deployment uses temporary read-only probes. |
-| Local Windows kubectl and kubeconfig paths | Run `kubectl` with the context for your OKE cluster. |
-| Manual disk preparation or `50-prepare-worker-btrfs-volume.sh` | When following the automated flow, cloud-init discovers and prepares the attached disk. Skip the manual formatting commands. |
-| Numbered manifests under `btrfs/k8s/` | Use the [storage and M3DB deployment block](docs/deployment.md#check-storage-and-deploy-m3db). It renders the three local PVs with your workers' hostname labels before applying the manifests. |
-
-## Repository Structure
-
-```text
-oke-btrfs-m3db/
-  cloud-init/
-    m3db-btrfs-worker.yaml
-  docs/
-    architecture.md
-    cleanup.md
-    deployment.md
-    recovery.md
-    validation.md
-  examples/
-    config.example.env
-  iam/
-    README.md
-  kubernetes/
-    namespace.yaml
-    storageclass.yaml
-    local-pv-example.yaml
-    m3db/
-      etcd.yaml
-      m3db-cluster.yaml
-    load-test/
-      query-proof-job.yaml
-      writer-job.yaml
-  scripts/
-    cleanup.sh
-    check-workers-and-render.sh
-    create-btrfs-worker.sh
-    prepare-btrfs-volume.sh
-    render-local-pvs.sh
-    run-load-stage.sh
-    validate-btrfs.sh
-    validate-m3db.sh
-    validate-storage.sh
-```
-
-## Recovery
-
-See [docs/recovery.md](docs/recovery.md).
-
-The validated manual path is:
-
-```text
-worker unavailable
-  -> detach existing OCI Block Volume
-  -> attach same volume to replacement worker
-  -> preserve existing Btrfs filesystem
-  -> remount filesystem
-  -> recreate Local PV with replacement nodeAffinity
-  -> reschedule/restart M3DB replica
-  -> validate replica health and data access
-```
-
-Recovery operations are not automated by default.
-
-## Cleanup
-
-Preview:
-
-```bash
-./scripts/cleanup.sh
-```
-
-Apply Kubernetes cleanup:
-
-```bash
-APPLY_CLEANUP=true ./scripts/cleanup.sh
-```
-
-The namespace is not deleted unless `DELETE_POC_NAMESPACE=true` is also set.
-
-OCI resource deletion is intentionally manual after reviewing the candidate node pools and volumes.
-
-## Known Limitations
-
-- This POC uses Kubernetes Local PVs, so PV `nodeAffinity` ties each replica to a worker.
-- Local PV `nodeAffinity` is immutable; recovery requires PV recreation for replacement workers.
-- The package assumes a pre-existing OKE cluster and M3DB operator.
-- The load stages are validation stages, not benchmark claims.
-- The wrapper-driven flow creates and attaches volumes before worker-side Btrfs preparation; worker-side Instance Principal volume creation is documented as an adaptation, not the validated default.
+- [Part 1 · Building Btrfs-backed storage on OKE](https://blogs.oracle.com/cloud-infrastructure/btrfs-storage-on-oke-manual-automation)
+- [Part 2 · Deploying replicated M3DB with Grafana observability](https://blogs.oracle.com/cloud-infrastructure/deploying-replicated-m3db-on-oke-grafana)

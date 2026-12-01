@@ -1,0 +1,57 @@
+apiVersion: oci.oraclecloud.com/v1beta1
+kind: OCINodeClass
+metadata:
+  name: btrfs-writer-e6-flex
+spec:
+  shapeConfigs:
+    - ocpus: 2
+      memoryInGbs: 16
+      baselineOcpuUtilization: BASELINE_1_1
+    - ocpus: 4
+      memoryInGbs: 32
+      baselineOcpuUtilization: BASELINE_1_1
+  volumeConfig:
+    bootVolumeConfig:
+      imageConfig:
+        imageType: OKEImage
+        imageId: __NODE_IMAGE_ID__
+  networkConfig:
+    primaryVnicConfig:
+      subnetConfig:
+        subnetId: __WORKER_SUBNET_ID__
+    secondaryVnicConfigs:
+      - subnetConfig:
+          subnetId: __POD_SUBNET_ID__
+        ipCount: 16
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: btrfs-writer-e6-flex
+spec:
+  template:
+    spec:
+      expireAfter: Never
+      nodeClassRef:
+        group: oci.oraclecloud.com
+        kind: OCINodeClass
+        name: btrfs-writer-e6-flex
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values:
+            - on-demand
+        - key: oci.oraclecloud.com/instance-shape
+          operator: In
+          values:
+            - VM.Standard.E6.Flex
+            - VM.Standard.E6.Ax.Flex
+      terminationGracePeriod: 120m
+  disruption:
+    budgets:
+      - nodes: 10%
+    consolidateAfter: 10m
+    consolidationPolicy: WhenEmpty
+  limits:
+    cpu: 96
+    memory: 512Gi

@@ -54,5 +54,9 @@ spec:
                 echo "ERROR: query response did not include proof_id=${proof_id}"
                 exit 1
               }
+              grep -Eq '\[[[:space:]]*[0-9.]+,[[:space:]]*"123\.45"\]' /tmp/query.out || {
+                echo "ERROR: query response did not contain the written sample value"
+                exit 1
+              }
               echo "PASS: query returned the written metric"
 

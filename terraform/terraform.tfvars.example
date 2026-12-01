@@ -1,0 +1,6 @@
+region             = "<region>"
+compartment_ocid   = "<compartment_ocid>"
+vcn_id             = "<vcn_ocid>"
+endpoint_subnet_id = "<private_endpoint_subnet_ocid>"
+kubernetes_version = "<supported_version_including_v_prefix>"
+cluster_name       = "m3db-btrfs"

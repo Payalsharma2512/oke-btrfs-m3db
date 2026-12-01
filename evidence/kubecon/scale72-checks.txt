@@ -1,0 +1,2 @@
+writer_error_count=0
+PASS: query returned the written metric proof_id=btrfs_proof_1787611233

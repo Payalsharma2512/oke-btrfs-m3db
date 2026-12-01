@@ -10,8 +10,8 @@ echo "This script does not delete an OKE cluster, unrelated node pools, or unrel
 
 if [ "$apply" != "true" ]; then
   echo "Dry run. Set APPLY_CLEANUP=true to delete scoped POC resources."
-  kubectl -n "$namespace" get all,pvc -l app.kubernetes.io/name=m3db-btrfs-oke-poc 2>/dev/null || true
-  kubectl get pv -l app.kubernetes.io/name=m3db-btrfs-oke-poc 2>/dev/null || true
+  kubectl -n "$namespace" get all,pvc,m3dbcluster -l app.kubernetes.io/name=m3db-btrfs-oke-poc
+  kubectl get pv,storageclass -l app.kubernetes.io/name=m3db-btrfs-oke-poc
   exit 0
 fi
 

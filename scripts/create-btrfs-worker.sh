@@ -73,8 +73,17 @@ volume_id="$(
     --availability-domain "${AVAILABILITY_DOMAIN}" \
     --display-name "${VOLUME_NAME}" \
     --lifecycle-state AVAILABLE \
-    --query 'data[0].id' \
-    --raw-output 2>/dev/null || true
+    --all | python3 -c 'import json, sys
+pools_name, replica, size = sys.argv[1:]
+volumes = json.load(sys.stdin)["data"]
+if len(volumes) > 1:
+    sys.exit("Multiple available volumes match this name; inspect their identities")
+if volumes:
+    volume = volumes[0]
+    tags = volume.get("freeform-tags") or {}
+    if (tags.get("poc"), tags.get("node_pool_name"), tags.get("replica")) != ("m3db-btrfs-oke", pools_name, replica) or str(volume["size-in-gbs"]) != size:
+        sys.exit("Existing volume ownership or size differs; refusing to reuse it")
+    print(volume["id"])' "${NODE_POOL_NAME}" "${REPLICA}" "${VOLUME_SIZE_GBS}"
 )"
 
 if [ -n "${volume_id}" ] && [ "${volume_id}" != "null" ]; then

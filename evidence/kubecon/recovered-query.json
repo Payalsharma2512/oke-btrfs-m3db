@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"btrfs_m3db_query_visible","proof_id":"btrfs_proof_1787059053","source":"btrfs_local_pv","tenant":"poc"},"values":[[1787059058,"123.45"],[1787059068,"123.45"],[1787059078,"123.45"]]}]}}

@@ -4,6 +4,7 @@ set -euo pipefail
 namespace="${NAMESPACE:-m3db-btrfs}"
 writers="${1:?usage: run-load-stage.sh <writer-count> [points-per-writer]}"
 points="${2:-100}"
+[[ "$points" =~ ^[1-9][0-9]*$ ]] || { echo "points must be a positive integer" >&2; exit 2; }
 work_dir="${WORK_DIR:-.work/load-test}"
 mkdir -p "$work_dir"
 

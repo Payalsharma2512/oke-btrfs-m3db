@@ -1,0 +1,273 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-m3db-datasource
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db
+data:
+  m3db-datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: M3DB Coordinator
+        uid: m3db-coordinator
+        type: prometheus
+        access: proxy
+        url: http://m3coordinator-simple-cluster-btrfs.m3db-btrfs.svc.cluster.local:7201
+        isDefault: true
+        editable: true
+        jsonData:
+          httpMethod: GET
+          timeInterval: 10s
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-m3db-dashboard-provider
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: m3db-btrfs-poc
+        orgId: 1
+        folder: M3DB Btrfs
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 15
+        allowUiUpdates: true
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-m3db-dashboards
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db
+data:
+  m3db-btrfs-live.json: |
+    {
+      "uid": "m3db-btrfs-live",
+      "title": "M3DB Btrfs Live Data",
+      "tags": ["m3db", "oke", "btrfs", "poc"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "10s",
+      "time": { "from": "now-30m", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Latest Btrfs Grafana writer value",
+          "datasource": { "type": "prometheus", "uid": "m3db-coordinator" },
+          "targets": [
+            { "refId": "A", "expr": "grafana_m3db_btrfs_value", "instant": true, "legendFormat": "{{stream}}" }
+          ],
+          "gridPos": { "h": 6, "w": 12, "x": 0, "y": 0 },
+          "options": {
+            "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "area",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 2,
+          "type": "table",
+          "title": "Raw M3DB series returned by Grafana",
+          "datasource": { "type": "prometheus", "uid": "m3db-coordinator" },
+          "targets": [
+            { "refId": "A", "expr": "grafana_m3db_btrfs_value", "instant": true, "legendFormat": "{{stream}}", "format": "table" }
+          ],
+          "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+          "options": { "showHeader": true }
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Live values written through M3Coordinator",
+          "datasource": { "type": "prometheus", "uid": "m3db-coordinator" },
+          "targets": [
+            { "refId": "A", "expr": "grafana_m3db_btrfs_value", "legendFormat": "{{stream}}" }
+          ],
+          "gridPos": { "h": 10, "w": 24, "x": 0, "y": 6 },
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "lineWidth": 2,
+                "fillOpacity": 12,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "none" } }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Scale writer values by stage",
+          "datasource": { "type": "prometheus", "uid": "m3db-coordinator" },
+          "targets": [
+            { "refId": "A", "expr": "sum by (stage) (btrfs_scale_writer_value)", "legendFormat": "{{stage}}" }
+          ],
+          "gridPos": { "h": 10, "w": 24, "x": 0, "y": 16 }
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana-m3db-live-writer
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db-live-writer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana-m3db-live-writer
+  template:
+    metadata:
+      labels:
+        app: grafana-m3db-live-writer
+    spec:
+      containers:
+        - name: writer
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              coordinator="http://m3coordinator-simple-cluster-btrfs.m3db-btrfs.svc.cluster.local:7201"
+              metric="grafana_m3db_btrfs_value"
+              value=0
+              while true; do
+                ts="$(date +%s)"
+                app_value="$((20 + (value % 40)))"
+                api_value="$((80 - (value % 35)))"
+                queue_value="$(((ts % 20) + (value % 10)))"
+                for pair in "app ${app_value}" "api ${api_value}" "queue ${queue_value}"; do
+                  stream="${pair%% *}"
+                  sample="${pair##* }"
+                  payload="{\"tags\":{\"__name__\":\"${metric}\",\"source\":\"grafana_live_writer\",\"tenant\":\"poc\",\"stream\":\"${stream}\",\"writer\":\"${POD_NAME}\",\"storage\":\"btrfs\"},\"timestamp\":\"${ts}\",\"value\":${sample}}"
+                  if wget -q -T 15 -O /tmp/write.out --header="Content-Type: application/json" --post-data="${payload}" "${coordinator}/api/v1/json/write"; then
+                    echo "wrote metric=${metric} stream=${stream} value=${sample} ts=${ts}"
+                  else
+                    echo "write failed metric=${metric} stream=${stream} value=${sample} ts=${ts}"
+                    cat /tmp/write.out 2>/dev/null || true
+                  fi
+                done
+                value="$((value + 1))"
+                sleep 10
+              done
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana-m3db
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana-m3db
+  template:
+    metadata:
+      labels:
+        app: grafana-m3db
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              value: admin
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: grafana-admin, key: password}
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_USERS_DEFAULT_THEME
+              value: light
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: datasource
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+      volumes:
+        - name: datasource
+          configMap:
+            name: grafana-m3db-datasource
+        - name: dashboard-provider
+          configMap:
+            name: grafana-m3db-dashboard-provider
+        - name: dashboards
+          configMap:
+            name: grafana-m3db-dashboards
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-m3db
+  namespace: m3db-btrfs
+  labels:
+    app: grafana-m3db
+spec:
+  type: ClusterIP
+  selector:
+    app: grafana-m3db
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

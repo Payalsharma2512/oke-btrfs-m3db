@@ -7,8 +7,10 @@ cluster="${M3DB_CLUSTER_NAME:-simple-cluster-btrfs}"
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-kubectl -n "$namespace" get m3dbcluster "$cluster" >/dev/null && pass "M3DBCluster exists"
-kubectl -n "$namespace" rollout status statefulset/etcd --timeout=10m && pass "etcd StatefulSet rolled out"
+kubectl -n "$namespace" get m3dbcluster "$cluster" >/dev/null
+pass "M3DBCluster exists"
+kubectl -n "$namespace" rollout status statefulset/etcd --timeout=10m
+pass "etcd StatefulSet rolled out"
 
 for replica in rep0 rep1 rep2; do
   pod="${cluster}-${replica}-0"

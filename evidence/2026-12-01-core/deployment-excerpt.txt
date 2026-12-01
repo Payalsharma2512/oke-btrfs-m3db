@@ -1,0 +1,22 @@
+pod/btrfs-check-rep0-9bqht condition met
+pod/btrfs-check-rep1-77tg7 condition met
+pod/btrfs-check-rep2-89c45 condition met
+PASS: M3DBCluster exists
+PASS: etcd StatefulSet rolled out
+PASS: M3DB pod Ready: simple-cluster-btrfs-rep0-0
+PASS: M3DB pod Ready: simple-cluster-btrfs-rep1-0
+PASS: M3DB pod Ready: simple-cluster-btrfs-rep2-0
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"metrics_poc_query_visible","proof_id":"proof_1796146132","source":"m3db_btrfs_oke_poc"},"values":[[1796146137,"123.45"],[1796146147,"123.45"],[1796146157,"123.45"]]}]}}
+PASS: query returned the written metric
+PASS: M3DB write/query proof completed
+PASS: kubectl can list nodes
+PASS: StorageClass exists: m3db-btrfs-local
+PASS: POC PVs are queryable
+PASS: PVCs are queryable
+PASS: all namespace PVCs are Bound
+m3db-btrfs-simple-cluster-rep0   100Gi      RWO            Retain           Bound    m3db-btrfs/m3db-data-simple-cluster-btrfs-rep0-0   m3db-btrfs-local   <unset>                          6m44s   Filesystem
+m3db-btrfs-simple-cluster-rep1   100Gi      RWO            Retain           Bound    m3db-btrfs/m3db-data-simple-cluster-btrfs-rep1-0   m3db-btrfs-local   <unset>                          6m44s   Filesystem
+m3db-btrfs-simple-cluster-rep2   100Gi      RWO            Retain           Bound    m3db-btrfs/m3db-data-simple-cluster-btrfs-rep2-0   m3db-btrfs-local   <unset>                          6m43s   Filesystem
+m3db-data-simple-cluster-btrfs-rep0-0   Bound    m3db-btrfs-simple-cluster-rep0   100Gi      RWO            m3db-btrfs-local   <unset>                 6m10s   Filesystem
+m3db-data-simple-cluster-btrfs-rep1-0   Bound    m3db-btrfs-simple-cluster-rep1   100Gi      RWO            m3db-btrfs-local   <unset>                 6m10s   Filesystem
+m3db-data-simple-cluster-btrfs-rep2-0   Bound    m3db-btrfs-simple-cluster-rep2   100Gi      RWO            m3db-btrfs-local   <unset>                 6m10s   Filesystem

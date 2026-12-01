@@ -35,3 +35,5 @@ APPLY_CLEANUP=true DELETE_POC_NAMESPACE=true ./scripts/cleanup.sh
 ```
 
 OCI node pool and Block Volume deletion is intentionally left as a listed/manual step. Review the displayed candidate resources before deletion.
+
+Stop the optional writer deployments and Grafana first using the [extension cleanup](writers-and-grafana.md#stop-the-extension). Source your configuration before previewing OCI candidates. Confirm retained PVCs, data volumes, worker boot volumes and attachments in OCI. For a dedicated Terraform foundation, review its retirement plan only after dependent resources are gone.
