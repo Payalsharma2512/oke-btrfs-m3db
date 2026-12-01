@@ -20,20 +20,6 @@ flowchart TB
     p2 --> v2[("OCI Block Volume 2 · Btrfs")]
 ```
 
-### From an attached disk to a bound claim
-
-```mermaid
-flowchart TD
-    provision["Create one worker and one OCI Block Volume per replica"]
-    provision --> attach["Attach the volume to its worker"]
-    provision --> bootstrap["Cloud-init bootstraps the OKE worker"]
-    attach --> mount["Worker service prepares and mounts the Btrfs volume"]
-    bootstrap --> mount
-    mount --> check["Verify the replica data directory is on Btrfs"]
-    check --> render["Render the local PV using the worker hostname label"]
-    render --> bind["Apply storage and M3DB manifests; bind the replica PVC"]
-```
-
 The worker does not assume a Linux device name such as `/dev/sdb`. It discovers the attached data disk, protects the root disk, preserves existing Btrfs filesystems, and fails safely on any other filesystem signature.
 
 This is a POC reference implementation. It does not make production-readiness claims.
