@@ -3,7 +3,7 @@ set -euo pipefail
 
 require_env() {
   local name="$1"
-  if [ -z "${!name:-}" ]; then
+  if [[ -z "${!name:-}" || "${!name}" == *"<"* ]]; then
     echo "ERROR: ${name} is required" >&2
     exit 1
   fi
@@ -58,7 +58,7 @@ existing_node_pool_count="$(
     --region "${OCI_REGION}" \
     --cluster-id "${CLUSTER_ID}" \
     --compartment-id "${COMPARTMENT_ID}" \
-    --all | python3 -c 'import json,sys; name=sys.argv[1]; doc=json.load(sys.stdin); print(sum(1 for pool in doc.get("data", []) if pool.get("name")==name and pool.get("lifecycle-state") not in ("DELETING", "DELETED")))' "${NODE_POOL_NAME}"
+    --all | python3 -c 'import json,sys; name=sys.argv[1]; payload=sys.stdin.read(); doc=json.loads(payload) if payload.strip() else {}; print(sum(1 for pool in doc.get("data", []) if pool.get("name")==name and pool.get("lifecycle-state") not in ("DELETING", "DELETED")))' "${NODE_POOL_NAME}"
 )"
 if [ "${existing_node_pool_count}" != "0" ]; then
   echo "ERROR: a non-deleted node pool named ${NODE_POOL_NAME} already exists" >&2
@@ -113,7 +113,7 @@ replacements = {
 }
 for key, value in replacements.items():
     template = template.replace(key, value)
-Path(sys.argv[2]).write_text(template)
+Path(sys.argv[2]).write_bytes(template.encode("utf-8"))
 PY
 
 user_data="$(

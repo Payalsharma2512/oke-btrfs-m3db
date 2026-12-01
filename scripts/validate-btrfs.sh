@@ -6,7 +6,10 @@ mount_base="${MOUNT_BASE:-/mnt/m3db-btrfs}"
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-for replica in rep0 rep1 rep2; do
+replicas=("$@")
+if (( $# == 0 )); then replicas=(rep0 rep1 rep2); fi
+for replica in "${replicas[@]}"; do
+  case "$replica" in rep0|rep1|rep2) ;; *) fail "unknown replica: $replica";; esac
   mount_path="${mount_base}/${replica}"
   echo "=== ${replica}: ${mount_path} ==="
   findmnt "$mount_path" >/dev/null || fail "${mount_path} is not mounted"

@@ -18,7 +18,8 @@ Checks:
 Run `validate-btrfs.sh` on each worker, or through your approved remote execution method:
 
 ```bash
-sudo MOUNT_BASE=/mnt/m3db-btrfs ./scripts/validate-btrfs.sh
+# On the rep0 worker (use rep1 or rep2 on the corresponding worker)
+sudo MOUNT_BASE=/mnt/m3db-btrfs ./scripts/validate-btrfs.sh rep0
 ```
 
 Checks:

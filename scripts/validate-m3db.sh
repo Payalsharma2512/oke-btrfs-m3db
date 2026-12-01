@@ -12,6 +12,7 @@ kubectl -n "$namespace" rollout status statefulset/etcd --timeout=10m && pass "e
 
 for replica in rep0 rep1 rep2; do
   pod="${cluster}-${replica}-0"
+  kubectl -n "$namespace" wait --for=create "pod/${pod}" --timeout=15m
   kubectl -n "$namespace" wait --for=condition=Ready "pod/${pod}" --timeout=15m
   pass "M3DB pod Ready: ${pod}"
 done

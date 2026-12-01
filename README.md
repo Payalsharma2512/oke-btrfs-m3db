@@ -69,105 +69,24 @@ See [iam/README.md](iam/README.md).
 
 The validated flow uses the OCI CLI principal to create the Block Volume, create the OKE node pool, and attach the volume. Instance Principal policies are documented as a template only if you move those OCI operations into worker-side automation.
 
-## Configure
+## Deploy and validate
 
-```bash
-cp examples/config.example.env .work/config.env
-edit .work/config.env
-source .work/config.env
-```
+Start with the [deployment guide](docs/deployment.md) for fresh-clone setup, Codex instructions, worker provisioning, mount checks, and the M3DB write/query test.
 
-Do not commit `.work/config.env`.
+Each of the three M3DB replicas runs on a dedicated worker with its own OCI Block Volume. Kubernetes binds each replica's claim to a local PV on that worker. Stateless writers send metrics to M3DB. M3Coordinator serves queries against the stored data.
 
-## Create Dedicated Workers and Volumes
+## Following the blog from a fresh clone
 
-Create one dedicated worker and one OCI Block Volume per M3DB replica:
+Start at [Prepare the environment](docs/deployment.md#prepare-the-environment). The blog illustrates the original lab layout. Use these equivalents in this repository.
 
-```bash
-REPLICA=rep0 ./scripts/create-btrfs-worker.sh
-REPLICA=rep1 ./scripts/create-btrfs-worker.sh
-REPLICA=rep2 ./scripts/create-btrfs-worker.sh
-```
-
-Wait for the workers:
-
-```bash
-kubectl get nodes -l workload=m3db-btrfs,storage-test=btrfs-oci-block-volume -o wide
-```
-
-## Deploy Kubernetes Storage
-
-Set node names for the three replica workers:
-
-```bash
-export REP0_NODE_NAME="<rep0_node_name>"
-export REP1_NODE_NAME="<rep1_node_name>"
-export REP2_NODE_NAME="<rep2_node_name>"
-```
-
-Render and apply Local PVs:
-
-```bash
-./scripts/render-local-pvs.sh
-kubectl apply -f kubernetes/namespace.yaml
-kubectl apply -f kubernetes/storageclass.yaml
-kubectl apply -f .work/local-pvs.rendered.yaml
-```
-
-The StorageClass uses:
-
-```text
-provisioner: kubernetes.io/no-provisioner
-volumeBindingMode: WaitForFirstConsumer
-```
-
-Each PV uses `ReadWriteOnce`, `Retain`, `local.path`, and `nodeAffinity`.
-
-## Deploy M3DB
-
-Install the M3DB operator first. Then:
-
-```bash
-kubectl apply -f kubernetes/m3db/etcd.yaml
-kubectl -n m3db-btrfs rollout status statefulset/etcd --timeout=10m
-kubectl apply -f kubernetes/m3db/m3db-cluster.yaml
-kubectl -n m3db-btrfs get pods,pvc -o wide
-```
-
-The M3DB volume claim template requests `m3db-btrfs-local`.
-
-## Run Load Test
-
-The reference POC used staged writer counts. These are reproduction stages, not performance guarantees:
-
-```bash
-./scripts/run-load-stage.sh 12 100
-./scripts/run-load-stage.sh 24 100
-./scripts/run-load-stage.sh 48 100
-./scripts/run-load-stage.sh 72 100
-```
-
-## Validate
-
-Kubernetes storage:
-
-```bash
-./scripts/validate-storage.sh
-```
-
-M3DB health and write/query path:
-
-```bash
-./scripts/validate-m3db.sh
-```
-
-Btrfs on each worker:
-
-```bash
-sudo MOUNT_BASE=/mnt/m3db-btrfs ./scripts/validate-btrfs.sh
-```
-
-The Btrfs validation checks filesystem type, mount presence, `compress=zstd:3`, `noatime`, `btrfs filesystem show`, and `btrfs filesystem usage`.
+| Blog reference | In this clone |
+| --- | --- |
+| `automation/create-btrfs-worker.sh` | [Worker provisioning script](scripts/create-btrfs-worker.sh) |
+| `automation/cloud-init/btrfs-worker.yaml` | [Worker cloud-init](cloud-init/m3db-btrfs-worker.yaml), rendered and passed to OKE by the wrapper |
+| `new-worker-host-inspector.yaml` | [Manual inspection template](kubernetes/host-inspector.yaml). The automated deployment uses temporary read-only probes. |
+| Local Windows kubectl and kubeconfig paths | Run `kubectl` with the context for your OKE cluster. |
+| Manual disk preparation or `50-prepare-worker-btrfs-volume.sh` | When following the automated flow, cloud-init discovers and prepares the attached disk. Skip the manual formatting commands. |
+| Numbered manifests under `btrfs/k8s/` | Use the [storage and M3DB deployment block](docs/deployment.md#check-storage-and-deploy-m3db). It renders the three local PVs with your workers' hostname labels before applying the manifests. |
 
 ## Recovery
 
