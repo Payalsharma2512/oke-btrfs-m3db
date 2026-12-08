@@ -1,3 +1,6 @@
 *.sh text eol=lf
 *.env text eol=lf
 cloud-init/* text eol=lf
+
+.githooks/* text eol=lf
+scripts/security/*.sh text eol=lf
