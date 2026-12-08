@@ -91,3 +91,11 @@ Stop any continuous writer stage and Grafana first. Preview core cleanup with `b
 | `kubernetes/` | Storage, M3DB, finite test Jobs, Karpenter writer pool and Grafana |
 | `docs/`, `evidence/` | Operator guides, blog architecture figure and historical records |
 | `.github/workflows/` | Offline manifest and shell checks plus Terraform provider validation |
+
+## Local credential and secret scanning
+
+Install [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), verify the release archive checksum, and put it on `PATH`. Use Bash (Git Bash on Windows) to run `git config --local core.hooksPath .githooks` from this checkout. If you have another hook configured, chain `bash scripts/security/scan.sh staged` into it instead. GitHub Actions checks new commits on pull requests and pushes.
+
+Run `bash scripts/security/scan.sh staged` to check what is ready to commit or `bash scripts/security/scan.sh files` for a local file scan. The scanner reports status without printing matched text. When it blocks a commit, inspect the staged changes privately and move real credentials to your approved credential store. Keep generated diagnostics and credential-bearing files local and sanitize evidence before sharing it.
+
+For workloads, use OCI instance principals when supported by the deployment. For operator-run OCI CLI commands, keep the OCI CLI profile, signing key and any kubeconfig outside the checkout. Point `key_file` at the protected local key and use restricted filesystem permissions. Populate `terraform/terraform.tfvars.example` only in an ignored local copy. OCI resource IDs, access endpoints and current credentials belong in environment-specific files.
